@@ -1,0 +1,56 @@
+#!/bin/bash
+# tvr - grandma's TV from your Mac, through the Pi (tvbox) over Tailscale.
+#   tvr screen        watch and control the TV screen (scrcpy)
+#   tvr adb <args>    any adb command against the TV
+#   tvr ssh           shell on the Pi
+#   tvr <command>     runs "tv <command>" on the Pi: status, restart, home, back, reboot ...
+#
+# Some TVs accept only one ADB connection, so the Pi holds it and the Mac borrows
+# the Pi's ADB through an SSH tunnel instead of opening a second one.
+given=${TVBOX:-}
+[ -f ~/.tvboxrc ] && . ~/.tvboxrc   # may set TVBOX=<the Pi's Tailscale IP>
+PI=${given:-${TVBOX:-tvbox}}       # the Pi: TVBOX from the command line, then ~/.tvboxrc, then its name
+SSH=(ssh -o ConnectTimeout=10 "root@$PI")
+ADB_PORT=5038                 # Mac end of the tunnel to the Pi's adb server
+SCRCPY_PORT=27184             # Mac end of the tunnel for the video stream
+
+die() { echo "$*" >&2; exit 1; }
+
+# Ask the Pi to connect to the TV; prints the TV's ADB serial (ip:port).
+tv_serial() {
+  "${SSH[@]}" '. /etc/tv.conf; s=$TV_IP:${TV_PORT:-5555}
+    for i in 1 2 3 4 5; do
+      adb connect "$s" >/dev/null 2>&1
+      st=$(adb -s "$s" get-state 2>&1)
+      case "$st" in device|*unauthorized*) break;; esac; sleep 2
+    done
+    case "$st" in device) echo "$s";; *unauthorized*) echo "the TV is asking to allow the Pi: press Allow on the TV" >&2; exit 1;;
+      *) echo "the Pi cannot reach the TV at $s" >&2; exit 1;; esac'
+}
+
+case "${1:-}" in
+  screen)
+    shift
+    serial=$(tv_serial) || exit 1
+    ctl=$(mktemp -u "${TMPDIR:-/tmp}/tvr-ssh.XXXXXX")
+    ssh -f -N -M -S "$ctl" -o ConnectTimeout=10 -o ExitOnForwardFailure=yes \
+      -L "$ADB_PORT:127.0.0.1:5037" -L "$SCRCPY_PORT:127.0.0.1:$SCRCPY_PORT" "root@$PI" \
+      || die "could not open the tunnel to the Pi"
+    trap 'ssh -S "$ctl" -O exit "root@$PI" 2>/dev/null' EXIT
+    ADB_SERVER_SOCKET=tcp:localhost:$ADB_PORT scrcpy -s "$serial" \
+      --force-adb-forward --port="$SCRCPY_PORT" \
+      --no-audio --max-size 1280 --video-bit-rate 2M --max-fps 30 "$@"
+    ;;
+  adb)
+    shift
+    serial=$(tv_serial) || exit 1
+    exec "${SSH[@]}" adb -s "$serial" "$(printf '%q ' "$@")"
+    ;;
+  ssh)
+    exec "${SSH[@]}" ;;
+  ""|-h|--help|help)
+    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    "${SSH[@]}" tv help 2>/dev/null ;;
+  *)
+    exec "${SSH[@]}" tv "$(printf '%q ' "$@")" ;;
+esac

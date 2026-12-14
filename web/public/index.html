@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#18202d">
+<title>Grandma's TV</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="status" aria-live="polite">
+    <span class="dot" id="dot" aria-hidden="true"></span>
+    <h1 id="status-text">Checking the TV…</h1>
+    <p id="status-detail" class="detail"></p>
+  </div>
+  <nav class="actions" aria-label="TV actions">
+    <button id="btn-screen" class="primary" aria-pressed="false">Show screen</button>
+    <button id="btn-restart" title="Close the app that is on the TV and open it again">Restart this app</button>
+    <button data-action="wake">Wake</button>
+    <button data-action="sleep">Sleep</button>
+    <button data-action="reboot" class="danger">Reboot TV</button>
+  </nav>
+</header>
+
+<div id="message" class="message" role="status" hidden></div>
+
+<main class="stage">
+  <section class="screen" aria-label="TV screen">
+    <div class="bezel">
+      <video id="video" muted playsinline autoplay disablepictureinpicture hidden></video>
+      <div id="screen-off" class="screen-off">
+        <p>The screen view is off.</p>
+        <p class="hint">Show screen to see what's on the TV. Live TV and Netflix show black: the TV blocks them from recording.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="remote" aria-label="Remote">
+    <div class="row three">
+      <button data-key="BACK" title="Back (Backspace)">Back</button>
+      <button data-key="HOME" title="Home (Esc)">Home</button>
+      <button data-key="MENU" title="Menu">Menu</button>
+    </div>
+    <div class="dpad" role="group" aria-label="Arrows">
+      <button data-key="UP" class="up" aria-label="Up" title="Up (↑)"><span aria-hidden="true">▲</span></button>
+      <button data-key="LEFT" class="left" aria-label="Left" title="Left (←)"><span aria-hidden="true">◀</span></button>
+      <button data-key="OK" class="ok" title="OK (Enter)">OK</button>
+      <button data-key="RIGHT" class="right" aria-label="Right" title="Right (→)"><span aria-hidden="true">▶</span></button>
+      <button data-key="DOWN" class="down" aria-label="Down" title="Down (↓)"><span aria-hidden="true">▼</span></button>
+    </div>
+    <div class="row three">
+      <button data-key="VOL_DOWN" aria-label="Volume down">Vol −</button>
+      <button data-key="MUTE">Mute</button>
+      <button data-key="VOL_UP" aria-label="Volume up">Vol +</button>
+    </div>
+    <div class="row one">
+      <button data-key="PLAY_PAUSE">Play / Pause</button>
+    </div>
+    <form id="type-form" class="type">
+      <label for="type-input">Type on the TV</label>
+      <div class="type-row">
+        <input id="type-input" autocomplete="off" placeholder="For a search box" maxlength="1000">
+        <button type="submit">Send</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<section class="apps" aria-label="Apps">
+  <h2>Her apps</h2>
+  <p class="detail">Tap an app to open it fresh on the TV. If it is already open, it restarts.</p>
+  <ul id="apps" class="app-list"><li class="detail">Loading…</li></ul>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

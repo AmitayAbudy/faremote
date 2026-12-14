@@ -1,0 +1,16 @@
+{
+  "name": "tvremote",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web remote and screen view for grandma's TV, through the Pi (tvbox)",
+  "main": "src/server.js",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

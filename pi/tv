@@ -1,0 +1,130 @@
+#!/bin/bash
+# tv - control the TV over ADB from the Pi.
+# Settings live in /etc/tv.conf (TV_IP, TV_PORT, APP).
+set -u
+
+CONF=${TV_CONF:-/etc/tv.conf}
+[ -r "$CONF" ] || { echo "missing $CONF" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$CONF"
+TV_PORT=${TV_PORT:-5555}
+APP=${APP:-}
+TV="${TV_IP:-}:${TV_PORT}"
+
+die() { echo "$*" >&2; exit 1; }
+a() { adb -s "$TV" "$@"; }
+
+usage() {
+  cat <<'EOF'
+usage: tv <command>
+
+  status            is the TV reachable, awake, and what is on screen
+  now               package name of the app on screen
+  restart [pkg]     force-stop the app and open it again (default: APP in /etc/tv.conf)
+  home | back | ok | up | down | left | right
+  play              play/pause
+  vol+ | vol- | mute
+  wake | sleep      screen on / off
+  key <KEYCODE>     any Android key, e.g. key KEYCODE_MENU
+  text "<words>"    type text into the focused field
+  apps              list installed apps (package names)
+  shot [file]       save a screenshot (default /tmp/tv.png)
+  reboot            reboot the TV
+  find              scan the network for TVs with ADB open (if the TV's address changed)
+  set-ip <ip>       save a new TV address
+  pair <ip:port> <code>   pair with "Wireless debugging" (newer Google TV)
+EOF
+}
+
+[ "${1:-}" ] || { usage; exit 0; }
+
+# Commands that don't need the TV.
+case "$1" in
+  -h|--help|help) usage; exit 0 ;;
+  find)
+    cidr=$(ip -4 -o addr show "$(ip -4 route show default | awk '{print $5; exit}')" | awk '{print $4; exit}')
+    [ -n "$cidr" ] || die "no network address"
+    base=${cidr%.*}
+    echo "scanning $base.1-254 for port ${TV_PORT}..."
+    for i in $(seq 1 254); do
+      ( timeout 1 bash -c "</dev/tcp/$base.$i/${TV_PORT}" 2>/dev/null && echo "  $base.$i" ) &
+    done
+    wait
+    exit 0 ;;
+  set-ip)
+    [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: tv set-ip <ip>"
+    new=$( { echo "TV_IP=$2"; grep -v '^TV_IP=' "$CONF"; } ) || die "could not read $CONF"
+    printf '%s\n' "$new" > "$CONF" || die "could not write $CONF"
+    echo "TV_IP=$2 saved"
+    exit 0 ;;
+  pair)
+    [ "${3:-}" ] || die "usage: tv pair <ip:port> <code>"
+    exec adb pair "$2" "$3" ;;
+esac
+
+[ -n "${TV_IP:-}" ] || die "TV_IP is not set in $CONF"
+
+# Connect and check the TV accepted us.
+for i in 1 2 3 4 5; do
+  adb connect "$TV" >/dev/null 2>&1
+  state=$(adb -s "$TV" get-state 2>&1)
+  case "$state" in device|*unauthorized*) break ;; esac
+  sleep 2
+done
+case "$state" in
+  device) ;;
+  *unauthorized*) die "TV at $TV is asking to allow this device: press Allow (tick 'Always') on the TV" ;;
+  *) die "TV not reachable at $TV ($state)" ;;
+esac
+
+foreground() {
+  a shell dumpsys activity activities 2>/dev/null \
+    | grep -m1 -E 'topResumedActivity|mResumedActivity' \
+    | grep -oE '[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+' | head -1 | cut -d/ -f1
+}
+
+key() { a shell input keyevent "$1"; }
+
+cmd=$1; shift
+case "$cmd" in
+  status)
+    echo "TV:      $TV ($(a shell getprop ro.product.model | tr -d '\r'), Android $(a shell getprop ro.build.version.release | tr -d '\r'))"
+    echo "screen:  $(a shell dumpsys power | grep -m1 -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2)"
+    echo "on top:  $(foreground)"
+    ;;
+  now) foreground ;;
+  restart)
+    pkg=${1:-$APP}
+    [ -n "$pkg" ] || die "no app given and APP is empty in $CONF (run 'tv now' while it is open)"
+    a shell am force-stop "$pkg"
+    sleep 1
+    out=$(a shell monkey -p "$pkg" -c android.intent.category.LEANBACK_LAUNCHER 1 2>&1)
+    if echo "$out" | grep -q "No activities found"; then
+      out=$(a shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 2>&1)
+    fi
+    echo "$out" | grep -q "No activities found" && die "could not open $pkg"
+    echo "restarted $pkg"
+    ;;
+  home)  key KEYCODE_HOME ;;
+  back)  key KEYCODE_BACK ;;
+  ok)    key KEYCODE_DPAD_CENTER ;;
+  up)    key KEYCODE_DPAD_UP ;;
+  down)  key KEYCODE_DPAD_DOWN ;;
+  left)  key KEYCODE_DPAD_LEFT ;;
+  right) key KEYCODE_DPAD_RIGHT ;;
+  play)  key KEYCODE_MEDIA_PLAY_PAUSE ;;
+  vol+)  key KEYCODE_VOLUME_UP ;;
+  vol-)  key KEYCODE_VOLUME_DOWN ;;
+  mute)  key KEYCODE_VOLUME_MUTE ;;
+  wake)  key KEYCODE_WAKEUP ;;
+  sleep) key KEYCODE_SLEEP ;;
+  key)   [ "${1:-}" ] || die "usage: tv key <KEYCODE>"; key "$1" ;;
+  text)  [ "${1:-}" ] || die "usage: tv text \"<words>\""; a shell input text "${1// /%s}" ;;
+  apps)  a shell pm list packages -3 | tr -d '\r' | sed 's/^package://' | sort ;;
+  shot)
+    f=${1:-/tmp/tv.png}
+    a exec-out screencap -p > "$f" && echo "saved $f"
+    ;;
+  reboot) a reboot; echo "TV rebooting" ;;
+  *) usage; exit 2 ;;
+esac

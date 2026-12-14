@@ -1,0 +1,45 @@
+#!/bin/bash
+# wifi-add - save a Wi-Fi network on the Pi. Run once per network (home, grandma).
+# Ethernet stays preferred: the Pi uses Wi-Fi only when no cable is plugged in,
+# and joins whichever saved network is in range.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "run as root"; exit 1; }
+
+dev=$(ls /sys/class/net | grep -m1 '^wl' || true)
+[ -n "$dev" ] || { echo "no Wi-Fi adapter found (the XR819 driver did not load)"; exit 1; }
+
+read -r -p "Wi-Fi name (SSID): " ssid
+[ -n "$ssid" ] || { echo "empty name"; exit 1; }
+read -r -s -p "Wi-Fi password: " psk; echo
+[ ${#psk} -ge 8 ] || { echo "WPA passwords are at least 8 characters"; exit 1; }
+
+if command -v nmcli >/dev/null && systemctl is-active -q NetworkManager; then
+  nmcli connection delete "wifi-$ssid" >/dev/null 2>&1 || true
+  nmcli connection add type wifi ifname "$dev" con-name "wifi-$ssid" ssid "$ssid" \
+    wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk" \
+    connection.autoconnect yes ipv4.route-metric 600 ipv6.route-metric 600 >/dev/null
+  echo "saved \"$ssid\" (NetworkManager)"
+else
+  # netplan + systemd-networkd: all saved networks live in one file.
+  # Metric 2000 is above networkd's default 1024 for the cable, so Ethernet wins.
+  f=/etc/netplan/60-wifi.yaml
+  touch "$f"; chmod 600 "$f"
+  python3 - "$f" "$dev" "$ssid" "$psk" <<'PY'
+import sys, json
+f, dev, ssid, psk = sys.argv[1:]
+nets = {}
+for line in open(f):
+    if line.startswith("#NETS "):
+        nets = json.loads(line[6:])
+nets[ssid] = psk
+q = json.dumps  # JSON strings are valid YAML strings
+out = ["#NETS " + json.dumps(nets), "network:", "  version: 2", "  wifis:",
+       f"    {dev}:", "      dhcp4: true", "      dhcp4-overrides:", "        route-metric: 2000",
+       "      optional: true", "      regulatory-domain: IL", "      access-points:"]
+for s, p in nets.items():
+    out += [f"        {q(s)}:", f"          password: {q(p)}"]
+open(f, "w").write("\n".join(out) + "\n")
+PY
+  netplan apply
+  echo "saved \"$ssid\" (netplan)"
+fi

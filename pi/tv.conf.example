@@ -1,0 +1,7 @@
+# The TV's address on grandma's network. Give it a fixed address in her router
+# (DHCP reservation) so it doesn't change. "tv find" scans for it if it does.
+TV_IP=192.168.1.60
+# 5555 for "Network debugging". Newer Google TV "Wireless debugging" shows its own port.
+TV_PORT=5555
+# Package of the app that gets stuck ("tv now" while it is on screen tells you).
+APP=
